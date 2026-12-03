@@ -1,0 +1,1898 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="only dark" />
+  <title>Dither Waves in Dark Mode — Clean-Room WebGL2 &amp; Canvas2D Prototype</title>
+  <style>
+    :root {
+      color-scheme: only dark;
+      --bg: #0A0A0A;
+      --card: #181818;
+      --inset: #252525;
+      --hairline: #363636;
+      --cta-a-bg: #FDFDFD;
+      --cta-a-fg: #111111;
+      --cta-b-bg: #353535;
+      --cta-b-fg: #FFFFFF;
+      --fg: #FFFFFF;
+      --muted: #919191;
+      --green: #4AEE77;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 28px 24px 36px;
+      gap: 24px;
+    }
+
+    body.clean-mode {
+      padding: 0;
+      gap: 0;
+      overflow: hidden;
+    }
+
+    body.clean-mode .chrome {
+      display: none !important;
+    }
+
+    .header {
+      width: 100%;
+      max-width: 832px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: #F4F4F5;
+    }
+
+    .header .subtitle {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .bento-stage {
+      display: grid;
+      grid-template-columns: 352px 460px;
+      gap: 20px;
+      align-items: start;
+      background: var(--bg);
+    }
+
+    .bento-stage.solo-mode {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bento-right {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .bento-stage.solo-mode .bento-right {
+      display: contents;
+    }
+
+    .dither-card {
+      position: relative;
+      background: var(--card);
+      color: var(--fg);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      user-select: none;
+      will-change: transform;
+      flex-shrink: 0;
+    }
+
+    .dither-card.hidden-card {
+      display: none !important;
+    }
+
+    .card-dom {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    body.reduced-motion .card-dom {
+      transition: opacity 180ms ease;
+    }
+
+    .card-surface {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .card-surface canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    .card-cta {
+      position: absolute;
+      border: none;
+      font-family: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 180ms ease, color 180ms ease, opacity 120ms ease;
+      z-index: 2;
+      padding: 0;
+    }
+
+    .card-cta:hover {
+      filter: brightness(0.95);
+    }
+
+    .card-cta:focus-visible,
+    .ctrl-btn:focus-visible {
+      outline: 2px solid #7DD3FC;
+      outline-offset: 3px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .toolbar {
+      width: 100%;
+      max-width: 832px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: #141414;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ctrl-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #202022;
+      color: #F4F4F5;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 7px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+
+    .ctrl-btn:hover {
+      background: #2A2A2E;
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .ctrl-btn.primary {
+      background: #FDFDFD;
+      color: #111111;
+      border-color: #FDFDFD;
+      font-weight: 600;
+    }
+
+    .ctrl-btn.primary:hover {
+      background: #EAEAEA;
+    }
+
+    .ctrl-btn[aria-pressed="true"] {
+      background: #2B3548;
+      border-color: #60A5FA;
+      color: #E0F2FE;
+    }
+
+    .hud-pill {
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #0F0F10;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    @media (max-width: 860px) {
+      .bento-stage {
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="header chrome">
+    <h1>Dither Waves in Dark Mode</h1>
+    <span class="subtitle">4&times;4 Canonical Bayer &middot; Pill-SDF Chromatic Wave &middot; 5-Tap Dispersion</span>
+  </header>
+
+  <main id="stage" class="bento-stage" aria-label="Dither wave dark-mode UI cards">
+    <article id="card-0" class="dither-card" data-card-index="0" data-card-preset="boarding-pass" data-card-state="A"></article>
+    <div class="bento-right">
+      <article id="card-1" class="dither-card" data-card-index="1" data-card-preset="deploy" data-card-state="A"></article>
+      <article id="card-2" class="dither-card" data-card-index="2" data-card-preset="join-call" data-card-state="A"></article>
+    </div>
+  </main>
+
+  <section class="toolbar chrome" aria-label="Prototype controls">
+    <div class="toolbar-group">
+      <button id="btn-trigger-all" class="ctrl-btn primary" type="button">Trigger Staggered Wave</button>
+      <button id="btn-reset" class="ctrl-btn" type="button">Reset State A</button>
+      <button id="btn-renderer" class="ctrl-btn" type="button" aria-pressed="false">Renderer: WebGL2</button>
+      <button id="btn-reduced" class="ctrl-btn" type="button" aria-pressed="false">Reduced Motion: Off</button>
+      <button id="btn-pause" class="ctrl-btn" type="button" aria-pressed="false">Pause</button>
+    </div>
+    <div id="hud-status" class="hud-pill" aria-live="off">WebGL2 &middot; DPR 1x &middot; 4px pitch</div>
+  </section>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // Forensic Constants, Palettes & Card Geometry (Exact Parity w/ TSX)
+    // =========================================================================
+
+    const BAYER_4X4 = [
+      0, 8, 2, 10,
+      12, 4, 14, 6,
+      3, 11, 1, 9,
+      15, 7, 13, 5,
+    ];
+
+    const DEFAULT_CELL_CSS_PX = 4.0;
+    const DEFAULT_FILL_RATIO = 0.75;
+    const MAX_DPR = 2.0;
+    const LUT_SIZE = 64;
+    const FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif';
+
+    const DARK_UI = {
+      backdrop: '#0A0A0A',
+      cardSurface: '#181818',
+      insetSurface: '#252525',
+      insetHairline: '#363636',
+      ctaPrimaryBg: '#FDFDFD',
+      ctaPrimaryText: '#111111',
+      ctaSecondaryBg: '#353535',
+      ctaSecondaryText: '#FFFFFF',
+      textPrimary: '#FFFFFF',
+      textMuted: '#919191',
+      liveGreen: '#4AEE77',
+    };
+
+    function hexToNormRgb(hex) {
+      const c = hex.replace('#', '');
+      return [
+        parseInt(c.slice(0, 2), 16) / 255,
+        parseInt(c.slice(2, 4), 16) / 255,
+        parseInt(c.slice(4, 6), 16) / 255,
+      ];
+    }
+
+    const DITHER_PALETTES = {
+      prism: {
+        id: 'prism',
+        hexStops: ['#C2682A', '#DB263D', '#B82684', '#8F23D1', '#613EE7'],
+        rgbStops: ['#C2682A', '#DB263D', '#B82684', '#8F23D1', '#613EE7'].map(hexToNormRgb),
+        coreLiftRgb: hexToNormRgb('#FFD9E6'),
+        lateralShift: 0.28,
+      },
+      sunset: {
+        id: 'sunset',
+        hexStops: ['#DC1E31', '#CE3B2B', '#F0C8B8', '#CA6A30', '#C1A934'],
+        rgbStops: ['#DC1E31', '#CE3B2B', '#F0C8B8', '#CA6A30', '#C1A934'].map(hexToNormRgb),
+        coreLiftRgb: hexToNormRgb('#FFF0E6'),
+        lateralShift: 0.14,
+      },
+      lagoon: {
+        id: 'lagoon',
+        hexStops: ['#6D66E0', '#4273B8', '#38A4B3', '#2CAEA5', '#43AC83'],
+        rgbStops: ['#6D66E0', '#4273B8', '#38A4B3', '#2CAEA5', '#43AC83'].map(hexToNormRgb),
+        coreLiftRgb: hexToNormRgb('#D2F4FF'),
+        lateralShift: 0.16,
+      },
+    };
+
+    const CARD_SPECS = [
+      {
+        id: 'boarding-pass',
+        index: 0,
+        title: 'Boarding Pass',
+        theme: 'prism',
+        cssWidth: 352,
+        cssHeight: 400,
+        cardRadius: 24,
+        btnRect: { x: 28, y: 328, w: 296, h: 48, r: 24 },
+        staggerDelaySec: 0.05,
+        durationSec: 2.35,
+        waveStart: 0.21,
+        waveSpan: 0.27,
+        haloRgb: [194, 48, 128],
+      },
+      {
+        id: 'deploy',
+        index: 1,
+        title: 'Deploy',
+        theme: 'sunset',
+        cssWidth: 460,
+        cssHeight: 308,
+        cardRadius: 24,
+        btnRect: { x: 24, y: 236, w: 412, h: 48, r: 24 },
+        staggerDelaySec: 0.28,
+        durationSec: 2.35,
+        waveStart: 0.21,
+        waveSpan: 0.25,
+        haloRgb: [220, 92, 46],
+      },
+      {
+        id: 'join-call',
+        index: 2,
+        title: 'Join Call',
+        theme: 'lagoon',
+        cssWidth: 460,
+        cssHeight: 76,
+        cardRadius: 38,
+        btnRect: { x: 332, y: 15, w: 112, h: 46, r: 23 },
+        staggerDelaySec: 0.62,
+        durationSec: 2.35,
+        waveStart: 0.21,
+        waveSpan: 0.30,
+        haloRgb: [66, 152, 198],
+      },
+    ];
+
+    const PIXEL_FONT_5X7 = {
+      '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+      '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+      '2': ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
+      '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+      '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+      '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+      '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+      '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+      '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+      '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+      ':': ['00', '00', '11', '00', '11', '00', '00'],
+      '.': ['00', '00', '00', '00', '00', '11', '11'],
+    };
+
+    const CHECKMARK_BADGE_11X11 = [
+      '00011111000', '00111111100', '01111111110', '11111110111',
+      '11111100111', '11011001111', '11000011111', '11100111111',
+      '01111111110', '00111111100', '00011111000',
+    ];
+
+    const SPARKLE_5X5 = ['00100', '00100', '11011', '00100', '00100'];
+
+    const BARCODE_ROWS = (() => {
+      const cols = 60, rows = 12, out = [];
+      for (let r = 0; r < rows; r++) {
+        let line = '';
+        for (let c = 0; c < cols; c++) {
+          if (c <= 3 || c === 5 || c === 7 || c === 52 || c === 54 || c >= 56) {
+            line += (c === 4 || c === 6 || c === 53 || c === 55) ? '0' : '1';
+          } else if (c === 8 || c === 9 || c === 50 || c === 51) {
+            line += '0';
+          } else {
+            const hash = ((c * 37 + r * 17 + (c ^ r) * 13) * 2654435761) >>> 24;
+            const dense = (r === 0 || r === rows - 1) ? 115 : 138;
+            line += hash < dense ? '1' : '0';
+          }
+        }
+        out.push(line);
+      }
+      return out;
+    })();
+
+    const CALL_AVATARS = [
+      { name: 'Maya', bgTop: '#314563', bgBot: '#1B2538', skin: '#F1C29B', hair: '#221C2A', shirt: '#D85A7F' },
+      { name: 'Liam', bgTop: '#4A5D7A', bgBot: '#243248', skin: '#E6B18A', hair: '#54382A', shirt: '#4EA1D9' },
+      { name: 'Kai',  bgTop: '#3C5446', bgBot: '#1E2D25', skin: '#F3D1B0', hair: '#B89B5E', shirt: '#E2A03F' },
+      { name: 'You',  bgTop: '#3E3A68', bgBot: '#211F3A', skin: '#E0A882', hair: '#1A1A22', shirt: '#4AEE77' },
+    ];
+
+    function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+    function smoothstep(e0, e1, x) {
+      const t = clamp((x - e0) / (e1 - e0), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+
+    function sdRoundedBox(px, py, bx, by, r) {
+      const qx = Math.abs(px) - bx + r;
+      const qy = Math.abs(py) - by + r;
+      return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+    }
+
+    function computePressScale(progress, reducedMotion) {
+      if (reducedMotion || progress <= 0 || progress >= 0.13) return 1.0;
+      return 1.0 - 0.017 * Math.sin((Math.PI * progress) / 0.13);
+    }
+
+    function computeMaxWaveDist(width, height, btnRect, scale) {
+      const cx = (btnRect.x + btnRect.w * 0.5) * scale;
+      const cy = (btnRect.y + btnRect.h * 0.5) * scale;
+      const hx = btnRect.w * 0.5 * scale * 0.46;
+      const hy = btnRect.h * 0.5 * scale * 0.46;
+      const hr = btnRect.r * scale * 0.46;
+      const W = width * scale, H = height * scale;
+      const corners = [[0, 0], [W, 0], [0, H], [W, H]];
+      let maxD = 1;
+      for (const [x, y] of corners) {
+        const d = sdRoundedBox(x - cx, y - cy, hx, hy, hr);
+        if (d > maxD) maxD = d;
+      }
+      return maxD;
+    }
+
+    function evaluateWavePhaseParams(progress, spec, pitchPx, dpr) {
+      if (progress <= 0 || progress >= 1) {
+        return { phase: 'idle', tGather: 0, tWave: 0, R: 0, bandW: pitchPx * 18, pinchEnv: 0, bulgePeak: 0, rimDecay: 0, haloAlpha: 0 };
+      }
+      const tGather = clamp((progress - 0.03) / 0.22, 0, 1);
+      const tWave = clamp((progress - spec.waveStart) / spec.waveSpan, 0, 1);
+      const eWave = 1 - Math.pow(1 - tWave, 2.25);
+      const maxDist = computeMaxWaveDist(spec.cssWidth, spec.cssHeight, spec.btnRect, dpr);
+      const bandW = pitchPx * (18.0 + 4.5 * Math.sin(tWave * Math.PI));
+      const R = eWave * (maxDist + bandW * 0.72);
+      const pinchEnv = Math.sin(tGather * Math.PI) * (1 - smoothstep(0.0, 0.30, tWave));
+      const bulgePeak = smoothstep(0.0, 0.08, tWave) * (1 - smoothstep(0.68, 0.94, progress));
+      const rimDecay = Math.exp(-Math.max(progress - 0.48, 0) * 3.2) * (1 - smoothstep(0.88, 0.985, progress));
+      const haloAlpha = smoothstep(0.18, 0.42, tWave) * (1 - smoothstep(0.55, 0.92, progress)) * 0.42;
+      let phase = 'rim-settle';
+      if (progress < 0.09) phase = 'press-in';
+      else if (progress < spec.waveStart + 0.03) phase = 'gather-pinch';
+      else if (tWave < 0.95) phase = 'wave-sweep';
+      return { phase, tGather, tWave, R, bandW, pinchEnv, bulgePeak, rimDecay, haloAlpha };
+    }
+
+    function drawRoundedRectPath(ctx, x, y, w, h, r) {
+      const rr = Math.min(r, w * 0.5, h * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.lineTo(x + w - rr, y);
+      ctx.arcTo(x + w, y, x + w, y + rr, rr);
+      ctx.lineTo(x + w, y + h - rr);
+      ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+      ctx.lineTo(x + rr, y + h);
+      ctx.arcTo(x, y + h, x, y + h - rr, rr);
+      ctx.lineTo(x, y + rr);
+      ctx.arcTo(x, y, x + rr, y, rr);
+      ctx.closePath();
+    }
+
+    function measureDotMatrixText(text, cell) {
+      let cols = 0;
+      for (let i = 0; i < text.length; i++) {
+        const g = PIXEL_FONT_5X7[text[i]];
+        if (!g) continue;
+        cols += g[0].length + (i < text.length - 1 ? 1 : 0);
+      }
+      return cols * cell;
+    }
+
+    function drawDotMatrixText(ctx, text, startX, startY, cell, color) {
+      ctx.fillStyle = color;
+      const fill = Math.max(1, Math.round(cell * 0.75));
+      let cursorX = Math.round(startX / cell) * cell;
+      const baseY = Math.round(startY / cell) * cell;
+      for (let i = 0; i < text.length; i++) {
+        const g = PIXEL_FONT_5X7[text[i]];
+        if (!g) continue;
+        for (let r = 0; r < g.length; r++) {
+          for (let c = 0; c < g[r].length; c++) {
+            if (g[r][c] === '1') ctx.fillRect(cursorX + c * cell, baseY + r * cell, fill, fill);
+          }
+        }
+        cursorX += (g[0].length + 1) * cell;
+      }
+    }
+
+    function drawAvatarOnCanvas(ctx, cx, cy, radius, av, showLiveDot) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.clip();
+      const grad = ctx.createLinearGradient(cx, cy - radius, cx, cy + radius);
+      grad.addColorStop(0, av.bgTop);
+      grad.addColorStop(1, av.bgBot);
+      ctx.fillStyle = grad;
+      ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+      ctx.fillStyle = av.shirt;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + radius * 0.92, radius * 0.74, radius * 0.56, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = av.hair;
+      ctx.beginPath();
+      ctx.arc(cx, cy - radius * 0.14, radius * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = av.skin;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - radius * 0.08, radius * 0.34, radius * 0.39, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = av.hair;
+      ctx.beginPath();
+      ctx.arc(cx, cy - radius * 0.22, radius * 0.35, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.fill();
+      ctx.fillStyle = '#1B1B22';
+      ctx.beginPath();
+      ctx.arc(cx - radius * 0.12, cy - radius * 0.09, radius * 0.045, 0, Math.PI * 2);
+      ctx.arc(cx + radius * 0.12, cy - radius * 0.09, radius * 0.045, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = DARK_UI.cardSurface;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+      if (showLiveDot) {
+        ctx.fillStyle = DARK_UI.liveGreen;
+        ctx.beginPath();
+        ctx.arc(cx + radius * 0.68, cy + radius * 0.68, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = DARK_UI.cardSurface;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+
+    function renderCardCanvasState(ctx, spec, state, dpr) {
+      const W = spec.cssWidth, H = spec.cssHeight, btn = spec.btnRect;
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = DARK_UI.cardSurface;
+      ctx.fillRect(0, 0, W, H);
+
+      if (spec.id === 'boarding-pass') {
+        if (state === 'A') {
+          ctx.save();
+          ctx.translate(W * 0.5, 50);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.moveTo(0, -20); ctx.lineTo(3.5, -13); ctx.lineTo(3.5, -4);
+          ctx.lineTo(20, 5); ctx.lineTo(20, 10); ctx.lineTo(3.5, 5.5);
+          ctx.lineTo(3.5, 14); ctx.lineTo(9, 18); ctx.lineTo(9, 21.5);
+          ctx.lineTo(0, 19); ctx.lineTo(-9, 21.5); ctx.lineTo(-9, 18);
+          ctx.lineTo(-3.5, 14); ctx.lineTo(-3.5, 5.5); ctx.lineTo(-20, 10);
+          ctx.lineTo(-20, 5); ctx.lineTo(-3.5, -4); ctx.lineTo(-3.5, -13);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          ctx.fillStyle = DARK_UI.textMuted;
+          ctx.font = '500 13.5px ' + FONT_STACK;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('JL 001 \u00B7 SFO \u2192 NRT', W * 0.5, 90);
+
+          const timeW = measureDotMatrixText('11:45', 4);
+          const startX = (W - (timeW + 8 + 54)) * 0.5;
+          drawDotMatrixText(ctx, '11:45', startX, 110, 4, '#FFFFFF');
+          ctx.fillStyle = DARK_UI.textMuted;
+          ctx.font = '500 15px ' + FONT_STACK;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'alphabetic';
+          ctx.fillText('departs', startX + timeW + 10, 136);
+
+          drawRoundedRectPath(ctx, 28, 160, W - 56, 140, 14);
+          ctx.fillStyle = DARK_UI.insetSurface;
+          ctx.fill();
+          [['Passenger', 'Alex Chen'], ['Seat', '14A \u00B7 Window'], ['Bags', '1 cabin \u00B7 1 checked']].forEach(([l, v], idx) => {
+            const ry = 160 + idx * 46.6;
+            if (idx > 0) { ctx.fillStyle = DARK_UI.insetHairline; ctx.fillRect(44, ry, W - 88, 1); }
+            ctx.font = '500 14px ' + FONT_STACK;
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left'; ctx.fillStyle = DARK_UI.textMuted; ctx.fillText(l, 44, ry + 23.3);
+            ctx.textAlign = 'right'; ctx.fillStyle = '#FFFFFF'; ctx.fillText(v, W - 44, ry + 23.3);
+          });
+        } else {
+          const bx0 = Math.round((W - 44) * 0.5 / 4) * 4;
+          ctx.fillStyle = DARK_UI.liveGreen;
+          for (let r = 0; r < CHECKMARK_BADGE_11X11.length; r++) {
+            for (let c = 0; c < CHECKMARK_BADGE_11X11[r].length; c++) {
+              if (CHECKMARK_BADGE_11X11[r][c] === '1') ctx.fillRect(bx0 + c * 4, 28 + r * 4, 3, 3);
+            }
+          }
+          ctx.fillStyle = DARK_UI.textMuted;
+          ctx.font = '500 13.5px ' + FONT_STACK;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('Boarding pass \u00B7 Alex Chen', W * 0.5, 90);
+
+          const timeW = measureDotMatrixText('11:10', 4);
+          const startX = (W - (timeW + 8 + 64)) * 0.5;
+          drawDotMatrixText(ctx, '11:10', startX, 110, 4, '#FFFFFF');
+          ctx.fillStyle = DARK_UI.textMuted;
+          ctx.font = '500 15px ' + FONT_STACK;
+          ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+          ctx.fillText('boarding', startX + timeW + 10, 136);
+
+          drawRoundedRectPath(ctx, 28, 160, W - 56, 140, 14);
+          ctx.fillStyle = DARK_UI.insetSurface;
+          ctx.fill();
+          [['Gate', 'G12', 'left', 44], ['Seat', '14A', 'center', W * 0.5], ['Group', '2', 'right', W - 44]].forEach(([l, v, al, x]) => {
+            ctx.textAlign = al; ctx.textBaseline = 'top';
+            ctx.fillStyle = DARK_UI.textMuted; ctx.font = '500 12.5px ' + FONT_STACK; ctx.fillText(l, x, 174);
+            ctx.fillStyle = '#FFFFFF'; ctx.font = '600 15.5px ' + FONT_STACK; ctx.fillText(v, x, 194);
+          });
+          ctx.fillStyle = '#F5F5F5';
+          for (let r = 0; r < BARCODE_ROWS.length; r++) {
+            const row = BARCODE_ROWS[r];
+            for (let c = 0; c < row.length; c++) {
+              if (row[c] === '1') ctx.fillRect(56 + c * 4, 232 + r * 4, 3, 3);
+            }
+          }
+        }
+        drawRoundedRectPath(ctx, btn.x, btn.y, btn.w, btn.h, btn.r);
+        ctx.fillStyle = state === 'A' ? DARK_UI.ctaPrimaryBg : DARK_UI.ctaSecondaryBg;
+        ctx.fill();
+        ctx.fillStyle = state === 'A' ? DARK_UI.ctaPrimaryText : DARK_UI.ctaSecondaryText;
+        ctx.font = '600 15px ' + FONT_STACK;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(state === 'A' ? 'Check In' : 'Checked In', btn.x + btn.w * 0.5, btn.y + btn.h * 0.5 + 0.5);
+      } else if (spec.id === 'deploy') {
+        if (state === 'A') {
+          ctx.font = '600 16px ' + FONT_STACK; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+          ctx.fillStyle = '#FFFFFF'; ctx.fillText('Deploy to production', 26, 36);
+          ctx.font = '500 14px ' + FONT_STACK; ctx.textAlign = 'right';
+          ctx.fillStyle = DARK_UI.textMuted; ctx.fillText('nova-edge', W - 26, 36);
+        } else {
+          ctx.fillStyle = DARK_UI.liveGreen;
+          for (let r = 0; r < SPARKLE_5X5.length; r++) {
+            for (let c = 0; c < SPARKLE_5X5[r].length; c++) {
+              if (SPARKLE_5X5[r][c] === '1') ctx.fillRect(24 + c * 3, 28 + r * 3, 2.2, 2.2);
+            }
+          }
+          ctx.font = '600 16px ' + FONT_STACK; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+          ctx.fillStyle = '#FFFFFF'; ctx.fillText('Live in production', 46, 36);
+          ctx.font = '500 14px ' + FONT_STACK; ctx.textAlign = 'right';
+          ctx.fillStyle = DARK_UI.textMuted; ctx.fillText('Took 38 s', W - 26, 36);
+        }
+        const verW = measureDotMatrixText('2.5.0', 4);
+        const suffix = state === 'A' ? 'new release' : 'is live';
+        const vx = (W - (verW + 10 + (state === 'A' ? 84 : 46))) * 0.5;
+        drawDotMatrixText(ctx, '2.5.0', vx, 72, 4, '#FFFFFF');
+        ctx.fillStyle = DARK_UI.textMuted; ctx.font = '500 15px ' + FONT_STACK;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillText(suffix, vx + verW + 10, 98);
+
+        drawRoundedRectPath(ctx, 24, 120, W - 48, 94, 14);
+        ctx.fillStyle = DARK_UI.insetSurface; ctx.fill();
+        ctx.fillStyle = DARK_UI.insetHairline; ctx.fillRect(40, 167, W - 80, 1);
+        const rows = state === 'A'
+          ? [['Changes', '12 commits from main', 143.5], ['Checks', '24 of 24 passed', 190.5]]
+          : [['Users on it', '100%', 143.5], ['Rollback', '2.4.3, one click', 190.5]];
+        rows.forEach(([l, v, y]) => {
+          ctx.font = '500 14px ' + FONT_STACK; ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left'; ctx.fillStyle = DARK_UI.textMuted; ctx.fillText(l, 40, y);
+          ctx.textAlign = 'right'; ctx.fillStyle = '#FFFFFF'; ctx.fillText(v, W - 40, y);
+        });
+        drawRoundedRectPath(ctx, btn.x, btn.y, btn.w, btn.h, btn.r);
+        ctx.fillStyle = state === 'A' ? DARK_UI.ctaPrimaryBg : DARK_UI.ctaSecondaryBg; ctx.fill();
+        ctx.fillStyle = state === 'A' ? DARK_UI.ctaPrimaryText : DARK_UI.ctaSecondaryText;
+        ctx.font = '600 15px ' + FONT_STACK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(state === 'A' ? 'Deploy' : 'Deployed', btn.x + btn.w * 0.5, btn.y + btn.h * 0.5 + 0.5);
+      } else {
+        const count = state === 'A' ? 3 : 4;
+        for (let i = 0; i < count; i++) {
+          drawAvatarOnCanvas(ctx, 36 + i * 24, H * 0.5, 17, CALL_AVATARS[i], state === 'B' && i === 3);
+        }
+        const textX = state === 'A' ? 116 : 140;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#FFFFFF'; ctx.font = '600 15px ' + FONT_STACK;
+        ctx.fillText(state === 'A' ? 'Design review' : "You're in", textX, 29);
+        ctx.fillStyle = DARK_UI.textMuted; ctx.font = '500 13px ' + FONT_STACK;
+        ctx.fillText(state === 'A' ? 'Maya, Liam and Kai waiting' : '4 on the call \u00B7 00:12', textX, 49);
+        drawRoundedRectPath(ctx, btn.x, btn.y, btn.w, btn.h, btn.r);
+        ctx.fillStyle = state === 'A' ? DARK_UI.ctaPrimaryBg : DARK_UI.ctaSecondaryBg; ctx.fill();
+        ctx.fillStyle = state === 'A' ? DARK_UI.ctaPrimaryText : DARK_UI.ctaSecondaryText;
+        ctx.font = '600 14.5px ' + FONT_STACK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(state === 'A' ? 'Join Call' : 'Leave', btn.x + btn.w * 0.5, btn.y + btn.h * 0.5 + 0.5);
+      }
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // WebGL2 Single-Pass Fragment Shader (GLSL ES 3.00 — Exact Parity w/ TSX)
+    // =========================================================================
+
+    const DITHER_WAVE_VERT_GLSL = `#version 300 es
+precision highp float;
+out vec2 vTopUv;
+void main() {
+  vec2 pos = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  vTopUv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5);
+  gl_Position = vec4(pos, 0.0, 1.0);
+}
+`;
+
+    const DITHER_WAVE_FRAG_GLSL = `#version 300 es
+precision highp float;
+
+in vec2 vTopUv;
+out vec4 fragColor;
+
+uniform sampler2D uTexFrom;
+uniform sampler2D uTexTo;
+uniform vec2  uResolution;
+uniform float uDpr;
+uniform float uCellCssPx;
+uniform float uFillRatio;
+uniform float uCardRadiusPx;
+uniform vec2  uBtnCenterPx;
+uniform vec2  uBtnHalfPx;
+uniform float uBtnRadiusPx;
+uniform float uMaxWaveDistPx;
+uniform float uWaveStart;
+uniform float uWaveSpan;
+uniform float uProgress;
+uniform vec3  uPalette[5];
+uniform vec3  uCoreLift;
+uniform float uLateralShift;
+
+const float BAYER4[16] = float[16](
+   0.0,  8.0,  2.0, 10.0,
+  12.0,  4.0, 14.0,  6.0,
+   3.0, 11.0,  1.0,  9.0,
+  15.0,  7.0, 13.0,  5.0
+);
+
+float bayer4(ivec2 cell) {
+  int x = ((cell.x % 4) + 4) % 4;
+  int y = ((cell.y % 4) + 4) % 4;
+  return (BAYER4[y * 4 + x] + 0.5) / 16.0;
+}
+
+float sdRoundedBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+vec3 sampleRamp(float t) {
+  float x = clamp(t, 0.0, 1.0) * 4.0;
+  int i = min(int(floor(x)), 3);
+  return mix(uPalette[i], uPalette[i + 1], fract(x));
+}
+
+vec3 sampleDispersed(sampler2D tex, vec2 uv, vec2 dispUv) {
+  const float offsets[5] = float[5](-1.0, -0.5, 0.0, 0.5, 1.0);
+  const vec3 weights[5] = vec3[5](
+    vec3(0.00, 0.08, 0.56),
+    vec3(0.04, 0.34, 0.36),
+    vec3(0.22, 0.40, 0.08),
+    vec3(0.38, 0.16, 0.00),
+    vec3(0.36, 0.02, 0.00)
+  );
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 5; i++) {
+    vec2 suv = clamp(uv + dispUv * offsets[i], vec2(0.001), vec2(0.999));
+    acc += texture(tex, suv).rgb * weights[i];
+  }
+  return acc;
+}
+
+void main() {
+  vec2 px = vTopUv * uResolution;
+
+  float sdCard = sdRoundedBox(px - 0.5 * uResolution, 0.5 * uResolution, uCardRadiusPx);
+  float cardAlpha = 1.0 - smoothstep(-0.75, 0.75, sdCard);
+  if (cardAlpha <= 0.001) discard;
+
+  float pitch = max(2.0, round(uCellCssPx * uDpr));
+  ivec2 cellId = ivec2(floor(px / pitch));
+  vec2  cellF  = fract(px / pitch);
+  vec2  cellPx = (vec2(cellId) + 0.5) * pitch;
+
+  float sdBtnCell   = sdRoundedBox(cellPx - uBtnCenterPx, uBtnHalfPx * 0.46, uBtnRadiusPx * 0.46);
+  float sdBtnExact  = sdRoundedBox(cellPx - uBtnCenterPx, uBtnHalfPx, uBtnRadiusPx);
+  float sdBtnPx     = sdRoundedBox(px - uBtnCenterPx, uBtnHalfPx, uBtnRadiusPx);
+  float sdBtnWavePx = sdRoundedBox(px - uBtnCenterPx, uBtnHalfPx * 0.46, uBtnRadiusPx * 0.46);
+
+  vec2 toBtnCell = cellPx - uBtnCenterPx;
+  float theta = atan(toBtnCell.y, toBtnCell.x);
+  float wobble = pitch * 0.95 * sin(3.0 * theta + uProgress * 8.0) * sin(2.0 * theta - 1.1);
+  float dWave = sdBtnCell + wobble;
+
+  vec2 toBtnPx = px - uBtnCenterPx;
+  vec2 dirPx = normalize(toBtnPx + vec2(1e-4));
+
+  float tGather = clamp((uProgress - 0.03) / 0.22, 0.0, 1.0);
+  float tWave   = clamp((uProgress - uWaveStart) / max(uWaveSpan, 0.05), 0.0, 1.0);
+  float eWave   = 1.0 - pow(1.0 - tWave, 2.25);
+  float bandW   = pitch * mix(18.0, 22.5, sin(tWave * 3.14159265));
+  float R       = eWave * (uMaxWaveDistPx + bandW * 0.72);
+  float s       = dWave - R;
+  float sPx     = sdBtnWavePx - R;
+
+  float b = bayer4(cellId);
+
+  float outsideBtn = smoothstep(0.0, pitch * 2.0, sdBtnPx);
+  float pinchEnv = sin(tGather * 3.14159265) * (1.0 - smoothstep(0.0, 0.30, tWave));
+  float bulgeEnv = exp(-pow((sPx - bandW * 0.48) / (bandW * 0.50), 2.0))
+                 * smoothstep(0.0, 0.08, tWave)
+                 * (1.0 - smoothstep(0.68, 0.94, uProgress));
+
+  float pinchFalloff = exp(-max(sdBtnPx, 0.0) / max(uMaxWaveDistPx * 1.15, 1.0));
+  float pinchMag = 16.0 * uDpr * pinchEnv * pinchFalloff * outsideBtn;
+  float bulgeMag =  7.0 * uDpr * bulgeEnv * outsideBtn;
+
+  vec2 sampleOffsetPx = dirPx * (pinchMag - bulgeMag);
+  vec2 chromPx        = dirPx * ((7.0 * uDpr * pinchEnv * pinchFalloff - 4.8 * uDpr * bulgeEnv) * outsideBtn);
+
+  vec2 sampleUvFrom = clamp((px + sampleOffsetPx) / uResolution, vec2(0.001), vec2(0.999));
+  vec3 colFrom = (length(chromPx) > 0.25)
+    ? sampleDispersed(uTexFrom, sampleUvFrom, chromPx / uResolution)
+    : texture(uTexFrom, sampleUvFrom).rgb;
+
+  if (min(sdBtnExact, sdBtnPx) <= 0.5 && tGather > 0.0) {
+    float keepLevel = 1.0 - smoothstep(0.02, 0.94, tGather);
+    float btnCellScale = smoothstep(0.0, 0.12, keepLevel - b);
+    vec2 dBtnCell = abs(cellF - 0.5);
+    float btnHalf = 0.5 * btnCellScale;
+    float btnAa = min(0.35 / pitch, 0.05);
+    float btnSq = (btnCellScale >= 0.995)
+      ? 1.0
+      : (1.0 - smoothstep(btnHalf - btnAa, btnHalf + btnAa, max(dBtnCell.x, dBtnCell.y)))
+        * step(0.02, btnCellScale);
+    colFrom = mix(vec3(0.094), colFrom, btnSq);
+  }
+
+  float resolveProg = clamp((-s) / (bandW * 1.40), 0.0, 1.0);
+  vec2 cellUv = clamp(cellPx / uResolution, vec2(0.001), vec2(0.999));
+  float splitB = (1.0 - resolveProg) * 5.0 * uDpr / uResolution.x;
+  vec3 colToPix = vec3(
+    texture(uTexTo, clamp(cellUv + vec2( splitB, 0.0), vec2(0.001), vec2(0.999))).r,
+    texture(uTexTo, cellUv).g,
+    texture(uTexTo, clamp(cellUv + vec2(-splitB, 0.0), vec2(0.001), vec2(0.999))).b
+  );
+  float lGutterMask = step(cellF.x, uFillRatio) * step(cellF.y, uFillRatio);
+  colToPix *= mix(0.28, 1.0, lGutterMask);
+  vec3 colToCrisp = texture(uTexTo, vTopUv).rgb;
+  float crispMix = smoothstep(b - 0.10, b + 0.10, resolveProg);
+  crispMix = max(crispMix, smoothstep(0.84, 0.94, uProgress));
+  vec3 colTo = mix(colToPix, colToCrisp, crispMix);
+
+  float uiSwap = max(
+    smoothstep(bandW * 0.24, -bandW * 0.24, s) * smoothstep(0.0, 0.06, tWave),
+    smoothstep(0.60, 0.72, uProgress)
+  );
+  vec3 baseCol = mix(colFrom, colTo, uiSwap);
+
+  float waveDecay = 1.0 - smoothstep(0.52, 0.88, uProgress);
+  float waveBand  = exp(-pow(s / (bandW * 0.58), 2.0))
+                  * smoothstep(0.0, 0.07, tWave)
+                  * waveDecay;
+  float gatherHalo = exp(-max(sdBtnExact, 0.0) / (pitch * 7.5))
+                   * sin(tGather * 3.14159265)
+                   * (1.0 - smoothstep(0.0, 0.25, tWave))
+                   * 0.78;
+
+  float dInward = max(-sdRoundedBox(cellPx - 0.5 * uResolution, 0.5 * uResolution, uCardRadiusPx), 0.0);
+  float rimReached = smoothstep(-bandW * 0.35, bandW * 0.55, R - dWave) * smoothstep(0.0, 0.06, tWave);
+  float rimDecay = exp(-max(uProgress - 0.48, 0.0) * 3.2) * (1.0 - smoothstep(0.88, 0.985, uProgress));
+  float outerBorder = step(dInward, pitch * 1.15) * 1.18;
+  float innerCornerFade = exp(-dInward / (pitch * 4.8)) * 0.60;
+  float rimBoost = (outerBorder + innerCornerFade) * rimReached * rimDecay;
+
+  float energy = clamp(waveBand * 1.38 + gatherHalo + rimBoost, 0.0, 1.45);
+
+  float cellScale = smoothstep(0.0, 0.14, energy - b);
+  vec2  cellCenter = vec2(0.5 * uFillRatio);
+  vec2  dCell = abs(cellF - cellCenter);
+  float halfFill = 0.5 * uFillRatio * cellScale;
+  float aa = min(0.35 / pitch, 0.05);
+  float sqMask = (1.0 - smoothstep(halfFill - aa, halfFill + aa, max(dCell.x, dCell.y)))
+               * step(0.02, cellScale);
+
+  float radialU = 0.5 - s / (bandW * 1.65);
+  float waveRampU = clamp(radialU + (vTopUv.x - 0.5) * uLateralShift, 0.0, 1.0);
+  float rimWeight = clamp(rimBoost / max(energy, 0.001), 0.0, 1.0) * smoothstep(0.35, 0.72, uProgress);
+  float rimRampU = clamp(0.12 + 0.55 * vTopUv.x + 0.18 * sin(theta * 2.0 - uProgress * 3.0), 0.0, 1.0);
+  float rampU = mix(waveRampU, rimRampU, rimWeight);
+  vec3 waveCol = sampleRamp(rampU);
+
+  float coreHot = smoothstep(0.96, 1.38, energy);
+  waveCol = mix(waveCol, uCoreLift, coreHot * 0.45);
+
+  float waveCover = clamp(waveBand * 1.25 + rimBoost * 0.72 + gatherHalo * 0.45, 0.0, 1.0);
+  vec3 darkGridBg = mix(baseCol, vec3(0.075), waveCover * 0.78);
+  vec3 outCol = mix(darkGridBg, waveCol, sqMask * clamp(energy * 1.15, 0.0, 1.0));
+
+  float hairline = smoothstep(-1.4 * uDpr, -0.5 * uDpr, sdCard) * (1.0 - smoothstep(-0.2 * uDpr, 0.4 * uDpr, sdCard));
+  outCol = mix(outCol, vec3(1.0), hairline * 0.06 * (1.0 - clamp(rimBoost, 0.0, 1.0)));
+
+  fragColor = vec4(outCol * cardAlpha, cardAlpha);
+}
+`;
+
+    function compileShader(gl, type, src, errors) {
+      const sh = gl.createShader(type);
+      if (!sh) { errors.push('createShader failed'); return null; }
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        errors.push(gl.getShaderInfoLog(sh) || 'shader compile error');
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    }
+
+    function createGlTexture(gl) {
+      const tex = gl.createTexture();
+      if (!tex) return null;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return tex;
+    }
+
+    function uploadCanvasToTexture(gl, tex, canvas) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    }
+
+    function initGlResources(canvas, errors) {
+      const gl = canvas.getContext('webgl2', {
+        alpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        premultipliedAlpha: true,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance',
+      });
+      if (!gl) return null;
+      const vs = compileShader(gl, gl.VERTEX_SHADER, DITHER_WAVE_VERT_GLSL, errors);
+      const fs = compileShader(gl, gl.FRAGMENT_SHADER, DITHER_WAVE_FRAG_GLSL, errors);
+      if (!vs || !fs) { if (vs) gl.deleteShader(vs); if (fs) gl.deleteShader(fs); return null; }
+      const program = gl.createProgram();
+      if (!program) { gl.deleteShader(vs); gl.deleteShader(fs); return null; }
+      gl.attachShader(program, vs);
+      gl.attachShader(program, fs);
+      gl.linkProgram(program);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        errors.push(gl.getProgramInfoLog(program) || 'program link error');
+        gl.deleteProgram(program);
+        return null;
+      }
+      const texA = createGlTexture(gl);
+      const texB = createGlTexture(gl);
+      if (!texA || !texB) { gl.deleteProgram(program); return null; }
+      const vao = gl.createVertexArray();
+      const names = [
+        'uTexFrom', 'uTexTo', 'uResolution', 'uDpr', 'uCellCssPx', 'uFillRatio',
+        'uCardRadiusPx', 'uBtnCenterPx', 'uBtnHalfPx', 'uBtnRadiusPx',
+        'uMaxWaveDistPx', 'uWaveStart', 'uWaveSpan', 'uProgress',
+        'uPalette[0]', 'uCoreLift', 'uLateralShift',
+      ];
+      const uniforms = {};
+      for (const n of names) {
+        uniforms[n === 'uPalette[0]' ? 'uPalette' : n] = gl.getUniformLocation(program, n);
+      }
+      return { gl, program, vao, texA, texB, uniforms };
+    }
+
+    function buildPaletteLut(palette) {
+      const base = new Array(LUT_SIZE), hot = new Array(LUT_SIZE);
+      const stops = palette.rgbStops, lift = palette.coreLiftRgb;
+      for (let i = 0; i < LUT_SIZE; i++) {
+        const x = (i / (LUT_SIZE - 1)) * 4;
+        const idx = Math.min(Math.floor(x), 3), f = x - idx;
+        const r = stops[idx][0] + (stops[idx + 1][0] - stops[idx][0]) * f;
+        const g = stops[idx][1] + (stops[idx + 1][1] - stops[idx][1]) * f;
+        const b = stops[idx][2] + (stops[idx + 1][2] - stops[idx][2]) * f;
+        base[i] = `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
+        const hr = r + (lift[0] - r) * 0.45, hg = g + (lift[1] - g) * 0.45, hb = b + (lift[2] - b) * 0.45;
+        hot[i] = `rgb(${Math.round(hr * 255)},${Math.round(hg * 255)},${Math.round(hb * 255)})`;
+      }
+      return { base, hot };
+    }
+
+    const PALETTE_LUTS = {
+      prism: buildPaletteLut(DITHER_PALETTES.prism),
+      sunset: buildPaletteLut(DITHER_PALETTES.sunset),
+      lagoon: buildPaletteLut(DITHER_PALETTES.lagoon),
+    };
+    const C2D_BUCKETS = Array.from({ length: LUT_SIZE * 2 }, () => []);
+    const C2D_DARK_CELLS = [];
+    const C2D_BTN_DISSOLVE = [];
+
+    function renderCanvas2DFallback(ctx, texFrom, texTo, spec, progress, dpr) {
+      const W = Math.round(spec.cssWidth * dpr), H = Math.round(spec.cssHeight * dpr);
+      const cardR = spec.cardRadius * dpr;
+      const pitch = Math.max(2, Math.round(DEFAULT_CELL_CSS_PX * dpr));
+      const btnCx = (spec.btnRect.x + spec.btnRect.w * 0.5) * dpr;
+      const btnCy = (spec.btnRect.y + spec.btnRect.h * 0.5) * dpr;
+      const btnHx = spec.btnRect.w * 0.5 * dpr, btnHy = spec.btnRect.h * 0.5 * dpr, btnR = spec.btnRect.r * dpr;
+      const maxDist = computeMaxWaveDist(spec.cssWidth, spec.cssHeight, spec.btnRect, dpr);
+
+      const tGather = clamp((progress - 0.03) / 0.22, 0, 1);
+      const tWave = clamp((progress - spec.waveStart) / Math.max(spec.waveSpan, 0.05), 0, 1);
+      const eWave = 1 - Math.pow(1 - tWave, 2.25);
+      const bandW = pitch * (18.0 + 4.5 * Math.sin(tWave * Math.PI));
+      const R = eWave * (maxDist + bandW * 0.72);
+      const pinchEnv = Math.sin(tGather * Math.PI) * (1 - smoothstep(0, 0.30, tWave));
+      const waveDecay = 1 - smoothstep(0.52, 0.88, progress);
+      const waveOn = smoothstep(0, 0.07, tWave);
+      const gatherFactor = Math.sin(tGather * Math.PI) * (1 - smoothstep(0, 0.25, tWave)) * 0.78;
+      const rimDecay = Math.exp(-Math.max(progress - 0.48, 0) * 3.2) * (1 - smoothstep(0.88, 0.985, progress));
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      drawRoundedRectPath(ctx, 0, 0, W, H, cardR);
+      ctx.clip();
+
+      if (pinchEnv > 0.01) {
+        const sPinch = 1 - 0.025 * pinchEnv;
+        ctx.save();
+        ctx.translate(btnCx, btnCy); ctx.scale(sPinch, sPinch); ctx.translate(-btnCx, -btnCy);
+        ctx.drawImage(texFrom, 0, 0, W, H);
+        ctx.restore();
+      } else {
+        ctx.drawImage(texFrom, 0, 0, W, H);
+      }
+
+      if (tWave > 0.01 || progress > 0.6) {
+        ctx.save();
+        const rx = btnHx * 0.46 + Math.max(R, 0), ry = btnHy * 0.46 + Math.max(R, 0), rr = btnR * 0.46 + Math.max(R, 0);
+        drawRoundedRectPath(ctx, btnCx - rx, btnCy - ry, rx * 2, ry * 2, rr);
+        ctx.clip();
+        ctx.drawImage(texTo, 0, 0, W, H);
+        ctx.restore();
+      }
+
+      const cols = Math.ceil(W / pitch), rows = Math.ceil(H / pitch);
+      const pal = DITHER_PALETTES[spec.theme], lut = PALETTE_LUTS[spec.theme];
+      const centerOff = 0.5 * DEFAULT_FILL_RATIO * pitch;
+      for (let k = 0; k < C2D_BUCKETS.length; k++) C2D_BUCKETS[k].length = 0;
+      C2D_DARK_CELLS.length = 0; C2D_BTN_DISSOLVE.length = 0;
+
+      for (let cy = 0; cy < rows; cy++) {
+        const cellPy = (cy + 0.5) * pitch, byRow = (cy & 3) * 4;
+        for (let cx = 0; cx < cols; cx++) {
+          const cellPx = (cx + 0.5) * pitch;
+          const b = (BAYER_4X4[byRow + (cx & 3)] + 0.5) / 16;
+          const sdBtn = sdRoundedBox(cellPx - btnCx, cellPy - btnCy, btnHx * 0.46, btnHy * 0.46, btnR * 0.46);
+          const sdBtnExact = sdRoundedBox(cellPx - btnCx, cellPy - btnCy, btnHx, btnHy, btnR);
+          const theta = Math.atan2(cellPy - btnCy, cellPx - btnCx);
+          const dWave = sdBtn + pitch * 0.95 * Math.sin(3 * theta + progress * 8) * Math.sin(2 * theta - 1.1);
+          const s = dWave - R;
+
+          if (sdBtnExact <= pitch * 0.5 && tGather > 0 && tWave < 0.08) {
+            if (1 - smoothstep(0.02, 0.94, tGather) < b) C2D_BTN_DISSOLVE.push(cx * pitch, cy * pitch);
+          }
+
+          const waveBand = Math.exp(-Math.pow(s / (bandW * 0.58), 2)) * waveOn * waveDecay;
+          const gatherHalo = gatherFactor > 0.001 ? Math.exp(-Math.max(sdBtnExact, 0) / (pitch * 7.5)) * gatherFactor : 0;
+          const dInward = Math.max(-sdRoundedBox(cellPx - W * 0.5, cellPy - H * 0.5, W * 0.5, H * 0.5, cardR), 0);
+          const rimReached = smoothstep(-bandW * 0.35, bandW * 0.55, R - dWave) * waveOn;
+          const rimBoost = ((dInward <= pitch * 1.15 ? 1.18 : 0) + Math.exp(-dInward / (pitch * 4.8)) * 0.6) * rimReached * rimDecay;
+          const energy = clamp(waveBand * 1.38 + gatherHalo + rimBoost, 0, 1.45);
+          if (energy < 0.025) continue;
+
+          if (waveBand * 1.25 + rimBoost * 0.72 > 0.18) C2D_DARK_CELLS.push(cx * pitch, cy * pitch);
+          const cellScale = smoothstep(0, 0.14, energy - b);
+          if (cellScale <= 0.04) continue;
+
+          const side = DEFAULT_FILL_RATIO * pitch * cellScale;
+          const rx = cx * pitch + centerOff - side * 0.5, ry = cy * pitch + centerOff - side * 0.5;
+          const uX = cellPx / W;
+          const waveRampU = clamp(0.5 - s / (bandW * 1.65) + (uX - 0.5) * pal.lateralShift, 0, 1);
+          const rimWeight = clamp(rimBoost / Math.max(energy, 0.001), 0, 1) * smoothstep(0.35, 0.72, progress);
+          const rimRampU = clamp(0.12 + 0.55 * uX + 0.18 * Math.sin(theta * 2 - progress * 3), 0, 1);
+          const rampU = waveRampU + (rimRampU - waveRampU) * rimWeight;
+          const lutIdx = Math.min(LUT_SIZE - 1, Math.floor(rampU * (LUT_SIZE - 1)));
+          C2D_BUCKETS[energy > 1.08 ? LUT_SIZE + lutIdx : lutIdx].push(rx, ry, side);
+        }
+      }
+
+      if (C2D_BTN_DISSOLVE.length > 0) {
+        ctx.fillStyle = DARK_UI.cardSurface;
+        for (let i = 0; i < C2D_BTN_DISSOLVE.length; i += 2) ctx.fillRect(C2D_BTN_DISSOLVE[i], C2D_BTN_DISSOLVE[i + 1], pitch, pitch);
+      }
+      if (C2D_DARK_CELLS.length > 0) {
+        ctx.fillStyle = 'rgba(19,19,19,0.64)';
+        for (let i = 0; i < C2D_DARK_CELLS.length; i += 2) ctx.fillRect(C2D_DARK_CELLS[i], C2D_DARK_CELLS[i + 1], pitch, pitch);
+      }
+      for (let k = 0; k < C2D_BUCKETS.length; k++) {
+        const arr = C2D_BUCKETS[k];
+        if (!arr.length) continue;
+        ctx.fillStyle = k >= LUT_SIZE ? lut.hot[k - LUT_SIZE] : lut.base[k];
+        for (let i = 0; i < arr.length; i += 3) ctx.fillRect(arr[i], arr[i + 1], arr[i + 2], arr[i + 2]);
+      }
+      drawRoundedRectPath(ctx, 0.5 * dpr, 0.5 * dpr, W - dpr, H - dpr, cardR - 0.5 * dpr);
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = dpr;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // Semantic Accessible DOM Builders (Pixel-Aligned w/ Canvas2D Textures)
+    // =========================================================================
+
+    function buildDotMatrixSvg(text, label) {
+      let rects = '', col = 0;
+      for (let i = 0; i < text.length; i++) {
+        const g = PIXEL_FONT_5X7[text[i]];
+        if (!g) continue;
+        for (let r = 0; r < g.length; r++) {
+          for (let c = 0; c < g[r].length; c++) {
+            if (g[r][c] === '1') {
+              rects += `<rect x="${(col + c) * 4}" y="${r * 4}" width="3" height="3" fill="#FFFFFF"/>`;
+            }
+          }
+        }
+        col += g[0].length + 1;
+      }
+      const w = Math.max(col - 1, 1) * 4;
+      return `<svg role="img" aria-label="${label}" width="${w}" height="28" viewBox="0 0 ${w} 28" style="display:block;flex-shrink:0">${rects}</svg>`;
+    }
+
+    function buildCheckmarkSvg() {
+      let rects = '';
+      for (let r = 0; r < CHECKMARK_BADGE_11X11.length; r++) {
+        for (let c = 0; c < CHECKMARK_BADGE_11X11[r].length; c++) {
+          if (CHECKMARK_BADGE_11X11[r][c] === '1') {
+            rects += `<rect x="${c * 4}" y="${r * 4}" width="3" height="3" fill="${DARK_UI.liveGreen}"/>`;
+          }
+        }
+      }
+      return `<svg aria-hidden="true" width="44" height="44" viewBox="0 0 44 44">${rects}</svg>`;
+    }
+
+    function buildSparkleSvg() {
+      let rects = '';
+      for (let r = 0; r < SPARKLE_5X5.length; r++) {
+        for (let c = 0; c < SPARKLE_5X5[r].length; c++) {
+          if (SPARKLE_5X5[r][c] === '1') {
+            rects += `<rect x="${c * 3}" y="${r * 3}" width="2.2" height="2.2" fill="${DARK_UI.liveGreen}"/>`;
+          }
+        }
+      }
+      return `<svg aria-hidden="true" width="15" height="15" viewBox="0 0 15 15">${rects}</svg>`;
+    }
+
+    function buildBarcodeSvg() {
+      let rects = '';
+      for (let r = 0; r < BARCODE_ROWS.length; r++) {
+        const row = BARCODE_ROWS[r];
+        for (let c = 0; c < row.length; c++) {
+          if (row[c] === '1') {
+            rects += `<rect x="${c * 4}" y="${r * 4}" width="3" height="3" fill="#F5F5F5"/>`;
+          }
+        }
+      }
+      return `<svg role="img" aria-label="Boarding pass barcode" width="240" height="48" viewBox="0 0 240 48" style="position:absolute;top:72px;left:28px;display:block">${rects}</svg>`;
+    }
+
+    function buildAvatarHtml(av, idx, liveDot) {
+      const gid = `av-grad-${idx}`;
+      const ml = idx === 0 ? 0 : -10;
+      const dot = liveDot
+        ? `<span style="position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:${DARK_UI.liveGreen};border:1.5px solid ${DARK_UI.cardSurface}"></span>`
+        : '';
+      return `<div aria-hidden="true" style="position:relative;width:34px;height:34px;margin-left:${ml}px;border-radius:50%;border:2px solid ${DARK_UI.cardSurface};overflow:visible;flex-shrink:0"><svg width="30" height="30" viewBox="0 0 34 34" style="border-radius:50%;display:block"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${av.bgTop}"/><stop offset="100%" stop-color="${av.bgBot}"/></linearGradient></defs><rect width="34" height="34" fill="url(#${gid})"/><ellipse cx="17" cy="32" rx="12" ry="9" fill="${av.shirt}"/><circle cx="17" cy="14" r="7.5" fill="${av.hair}"/><ellipse cx="17" cy="15.5" rx="5.8" ry="6.5" fill="${av.skin}"/><path d="M11 14 A6 6 0 0 1 23 14 Z" fill="${av.hair}"/><circle cx="15" cy="15.5" r="0.8" fill="#1B1B22"/><circle cx="19" cy="15.5" r="0.8" fill="#1B1B22"/></svg>${dot}</div>`;
+    }
+
+    function buildCardDomHtml(spec, state) {
+      const isB = state === 'B';
+      const btn = spec.btnRect;
+      const bg = isB ? DARK_UI.ctaSecondaryBg : DARK_UI.ctaPrimaryBg;
+      const fg = isB ? DARK_UI.ctaSecondaryText : DARK_UI.ctaPrimaryText;
+      const fs = spec.id === 'join-call' ? 14.5 : 15;
+      const ctaBase = `left:${btn.x}px;top:${btn.y}px;width:${btn.w}px;min-height:${btn.h}px;border-radius:${btn.r}px;background:${bg};color:${fg};font-size:${fs}px`;
+
+      if (spec.id === 'boarding-pass') {
+        const icon = isB
+          ? buildCheckmarkSvg()
+          : `<svg aria-hidden="true" width="44" height="44" viewBox="-22 -22 44 44"><path d="M0 -20 L3.5 -13 L3.5 -4 L20 5 L20 10 L3.5 5.5 L3.5 14 L9 18 L9 21.5 L0 19 L-9 21.5 L-9 18 L-3.5 14 L-3.5 5.5 L-20 10 L-20 5 L-3.5 -4 L-3.5 -13 Z" fill="#FFFFFF"/></svg>`;
+        const insetInner = isB
+          ? `<div style="position:absolute;top:14px;left:16px;right:16px;display:grid;grid-template-columns:1fr 1fr 1fr">
+              <div><div style="font-size:12.5px;line-height:16px;color:${DARK_UI.textMuted}">Gate</div><div style="font-size:15.5px;line-height:20px;font-weight:600;margin-top:4px">G12</div></div>
+              <div style="text-align:center"><div style="font-size:12.5px;line-height:16px;color:${DARK_UI.textMuted}">Seat</div><div style="font-size:15.5px;line-height:20px;font-weight:600;margin-top:4px">14A</div></div>
+              <div style="text-align:right"><div style="font-size:12.5px;line-height:16px;color:${DARK_UI.textMuted}">Group</div><div style="font-size:15.5px;line-height:20px;font-weight:600;margin-top:4px">2</div></div>
+            </div>${buildBarcodeSvg()}`
+          : [['Passenger', 'Alex Chen'], ['Seat', '14A &middot; Window'], ['Bags', '1 cabin &middot; 1 checked']].map(([k, v], idx) =>
+              `<div style="height:46.6px;display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:500;${idx > 0 ? `border-top:1px solid ${DARK_UI.insetHairline}` : ''}">
+                <span style="color:${DARK_UI.textMuted}">${k}</span><span>${v}</span>
+              </div>`).join('');
+        return `
+          <div style="position:absolute;top:28px;left:0;right:0;display:flex;justify-content:center">${icon}</div>
+          <h2 style="position:absolute;top:81px;left:0;right:0;margin:0;text-align:center;font-size:13.5px;font-weight:500;color:${DARK_UI.textMuted}">${isB ? 'Boarding pass &middot; Alex Chen' : 'JL 001 &middot; SFO &rarr; NRT'}</h2>
+          <div style="position:absolute;top:110px;left:0;right:0;display:flex;align-items:flex-end;justify-content:center;gap:10px">
+            ${buildDotMatrixSvg(isB ? '11:10' : '11:45', isB ? '11:10 boarding' : '11:45 departs')}
+            <span style="font-size:15px;font-weight:500;color:${DARK_UI.textMuted};line-height:1.15">${isB ? 'boarding' : 'departs'}</span>
+          </div>
+          <div style="position:absolute;left:28px;top:160px;width:${spec.cssWidth - 56}px;height:140px;border-radius:14px;background:${DARK_UI.insetSurface};padding:${isB ? '0' : '0 16px'}">${insetInner}</div>
+          <button type="button" class="card-cta" aria-pressed="${isB}" style="${ctaBase}">${isB ? 'Checked In' : 'Check In'}</button>`;
+      }
+
+      if (spec.id === 'deploy') {
+        const rows = isB
+          ? [['Users on it', '100%'], ['Rollback', '2.4.3, one click']]
+          : [['Changes', '12 commits from main'], ['Checks', '24 of 24 passed']];
+        return `
+          <div style="position:absolute;top:24px;left:24px;right:24px;display:flex;align-items:center;justify-content:space-between">
+            <h2 style="margin:0;font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px">${isB ? buildSparkleSvg() : ''}<span>${isB ? 'Live in production' : 'Deploy to production'}</span></h2>
+            <span style="font-size:14px;color:${DARK_UI.textMuted}">${isB ? 'Took 38 s' : 'nova-edge'}</span>
+          </div>
+          <div style="position:absolute;top:72px;left:0;right:0;display:flex;align-items:flex-end;justify-content:center;gap:10px">
+            ${buildDotMatrixSvg('2.5.0', isB ? 'Version 2.5.0 is live' : 'Version 2.5.0 new release')}
+            <span style="font-size:15px;font-weight:500;color:${DARK_UI.textMuted};line-height:1.15">${isB ? 'is live' : 'new release'}</span>
+          </div>
+          <div style="position:absolute;left:24px;top:120px;width:${spec.cssWidth - 48}px;height:94px;border-radius:14px;background:${DARK_UI.insetSurface};padding:0 16px">
+            ${rows.map(([k, v], idx) => `<div style="height:47px;display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:500;${idx > 0 ? `border-top:1px solid ${DARK_UI.insetHairline}` : ''}"><span style="color:${DARK_UI.textMuted}">${k}</span><span>${v}</span></div>`).join('')}
+          </div>
+          <button type="button" class="card-cta" aria-pressed="${isB}" style="${ctaBase}">${isB ? 'Deployed' : 'Deploy'}</button>`;
+      }
+
+      const avatars = CALL_AVATARS.slice(0, isB ? 4 : 3).map((av, idx) => buildAvatarHtml(av, idx, isB && idx === 3)).join('');
+      return `
+        <div style="position:absolute;left:18px;top:0;bottom:0;display:flex;align-items:center">${avatars}</div>
+        <div style="position:absolute;left:${isB ? 140 : 116}px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:2px">
+          <h2 style="margin:0;font-size:15px;font-weight:600">${isB ? "You're in" : 'Design review'}</h2>
+          <span style="font-size:13px;color:${DARK_UI.textMuted}">${isB ? '4 on the call &middot; 00:12' : 'Maya, Liam and Kai waiting'}</span>
+        </div>
+        <button type="button" class="card-cta" aria-pressed="${isB}" style="${ctaBase}">${isB ? 'Leave' : 'Join Call'}</button>`;
+    }
+
+    function getAnnouncement(preset, state) {
+      if (preset === 'boarding-pass') {
+        return state === 'B'
+          ? 'Boarding Pass: Checked in for flight JL 001. Boarding at 11:10, Gate G12, Seat 14A.'
+          : 'Boarding Pass: Flight JL 001 departs at 11:45. Ready to check in.';
+      }
+      if (preset === 'deploy') {
+        return state === 'B'
+          ? 'Deploy: Release 2.5.0 is now live in production for 100% of users.'
+          : 'Deploy: Release 2.5.0 for nova-edge is ready to deploy.';
+      }
+      return state === 'B'
+        ? "Join Call: You're in Design review. 4 participants on the call."
+        : 'Join Call: Left Design review. Maya, Liam and Kai are waiting.';
+    }
+
+    // =========================================================================
+    // Persistent Dual-Canvas Card Controller + Global Choreography Runtime
+    // =========================================================================
+
+    const params = new URLSearchParams(window.location.search);
+    const cleanMode = params.get('clean') === '1';
+    const demoMode = params.get('demo') === '1';
+    const cardFilter = params.get('card') || 'all';
+    const hasTParam = params.has('t');
+    const initialT = hasTParam ? parseFloat(params.get('t')) : null;
+
+    const mediaReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+    const appState = {
+      renderer: params.get('renderer') === 'canvas2d' ? 'canvas2d' : 'webgl2',
+      reducedMotion: params.get('reduced-motion') === '1' || (mediaReduced ? mediaReduced.matches : false),
+      paused: false,
+      pauseStartedMs: 0,
+      demoTimeSec: initialT,
+    };
+
+    if (cleanMode) document.body.classList.add('clean-mode');
+    if (appState.reducedMotion) document.body.classList.add('reduced-motion');
+
+    class CardController {
+      constructor(spec, articleEl) {
+        this.spec = spec;
+        this.el = articleEl;
+        this.domState = 'A';
+        this.targetState = 'A';
+        this.direction = 'AtoB';
+        this.progress = 0;
+        this.animating = false;
+        this.startMs = 0;
+        this.swappedDom = false;
+        this.contextLost = false;
+        this.webglErrors = [];
+        this.contextLostCount = 0;
+        this.lastDrawMs = 0;
+        this.activeRenderer = appState.renderer;
+        this.dpr = 1;
+        this.pitchPhysPx = DEFAULT_CELL_CSS_PX;
+        this.backingWidth = spec.cssWidth;
+        this.backingHeight = spec.cssHeight;
+
+        const pal = DITHER_PALETTES[spec.theme];
+        this.paletteFlat = new Float32Array(pal.rgbStops.flat());
+
+        this.el.style.width = `${spec.cssWidth}px`;
+        this.el.style.height = `${spec.cssHeight}px`;
+        this.el.style.borderRadius = `${spec.cardRadius}px`;
+        this.el.style.transformOrigin = `${spec.btnRect.x + spec.btnRect.w * 0.5}px ${spec.btnRect.y + spec.btnRect.h * 0.5}px`;
+
+        this.domLayer = document.createElement('div');
+        this.domLayer.className = 'card-dom';
+        this.el.appendChild(this.domLayer);
+
+        this.surfaceWrap = document.createElement('div');
+        this.surfaceWrap.className = 'card-surface';
+        this.surfaceWrap.setAttribute('aria-hidden', 'true');
+        this.surfaceWrap.style.borderRadius = `${spec.cardRadius}px`;
+
+        this.glCanvas = document.createElement('canvas');
+        this.glCanvas.setAttribute('aria-hidden', 'true');
+        this.glCanvas.style.borderRadius = `${spec.cardRadius}px`;
+
+        this.c2dCanvas = document.createElement('canvas');
+        this.c2dCanvas.setAttribute('aria-hidden', 'true');
+        this.c2dCanvas.style.borderRadius = `${spec.cardRadius}px`;
+        this.c2dCanvas.style.display = 'none';
+
+        this.surfaceWrap.appendChild(this.glCanvas);
+        this.surfaceWrap.appendChild(this.c2dCanvas);
+        this.el.appendChild(this.surfaceWrap);
+
+        this.liveEl = document.createElement('div');
+        this.liveEl.className = 'sr-only';
+        this.liveEl.setAttribute('aria-live', 'polite');
+        this.liveEl.setAttribute('aria-atomic', 'true');
+        this.el.appendChild(this.liveEl);
+
+        this.offA = document.createElement('canvas');
+        this.offB = document.createElement('canvas');
+        this.c2dCtx = this.c2dCanvas.getContext('2d');
+        this.glRes = null;
+
+        this.glCanvas.addEventListener('webglcontextlost', (ev) => {
+          ev.preventDefault();
+          this.contextLost = true;
+          this.contextLostCount += 1;
+        }, false);
+        this.glCanvas.addEventListener('webglcontextrestored', () => {
+          this.contextLost = false;
+          this.initGl();
+          this.rebuildTextures();
+        }, false);
+
+        this.rebuildTextures();
+        this.initGl();
+        this.renderDom('A');
+      }
+
+      initGl() {
+        this.glRes = initGlResources(this.glCanvas, this.webglErrors);
+        if (this.glRes) {
+          uploadCanvasToTexture(this.glRes.gl, this.glRes.texA, this.offA);
+          uploadCanvasToTexture(this.glRes.gl, this.glRes.texB, this.offB);
+        }
+      }
+
+      rebuildTextures() {
+        const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+        const bw = Math.round(this.spec.cssWidth * dpr);
+        const bh = Math.round(this.spec.cssHeight * dpr);
+        this.dpr = dpr;
+        this.pitchPhysPx = Math.max(2, Math.round(DEFAULT_CELL_CSS_PX * dpr));
+        this.backingWidth = bw;
+        this.backingHeight = bh;
+
+        this.offA.width = bw; this.offA.height = bh;
+        this.offB.width = bw; this.offB.height = bh;
+        const ctxA = this.offA.getContext('2d');
+        const ctxB = this.offB.getContext('2d');
+        if (ctxA) renderCardCanvasState(ctxA, this.spec, 'A', dpr);
+        if (ctxB) renderCardCanvasState(ctxB, this.spec, 'B', dpr);
+
+        if (this.glCanvas.width !== bw || this.glCanvas.height !== bh) {
+          this.glCanvas.width = bw; this.glCanvas.height = bh;
+        }
+        if (this.c2dCanvas.width !== bw || this.c2dCanvas.height !== bh) {
+          this.c2dCanvas.width = bw; this.c2dCanvas.height = bh;
+        }
+        if (this.glRes && !this.contextLost) {
+          uploadCanvasToTexture(this.glRes.gl, this.glRes.texA, this.offA);
+          uploadCanvasToTexture(this.glRes.gl, this.glRes.texB, this.offB);
+        }
+      }
+
+      renderDom(state) {
+        const hadFocus = this.domLayer.contains(document.activeElement);
+        this.domState = state;
+        this.el.setAttribute('data-card-state', state);
+        this.domLayer.innerHTML = buildCardDomHtml(this.spec, state);
+        const btn = this.domLayer.querySelector('.card-cta');
+        if (btn) {
+          btn.addEventListener('click', () => this.trigger());
+          if (hadFocus) btn.focus({ preventScroll: true });
+        }
+      }
+
+      drawSurface(progress, direction) {
+        const t0 = performance.now();
+        const curDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+        if (curDpr !== this.dpr) this.rebuildTextures();
+
+        const useGl = appState.renderer === 'webgl2' && this.glRes !== null && !this.contextLost;
+        this.activeRenderer = useGl ? 'webgl2' : 'canvas2d';
+        this.glCanvas.style.display = useGl ? 'block' : 'none';
+        this.c2dCanvas.style.display = useGl ? 'none' : 'block';
+
+        if (useGl) {
+          const { gl, program, vao, texA, texB, uniforms } = this.glRes;
+          const W = this.glCanvas.width, H = this.glCanvas.height;
+          const pal = DITHER_PALETTES[this.spec.theme];
+          const b = this.spec.btnRect;
+          gl.viewport(0, 0, W, H);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.useProgram(program);
+          if (vao) gl.bindVertexArray(vao);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, direction === 'AtoB' ? texA : texB);
+          gl.uniform1i(uniforms.uTexFrom, 0);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, direction === 'AtoB' ? texB : texA);
+          gl.uniform1i(uniforms.uTexTo, 1);
+          gl.uniform2f(uniforms.uResolution, W, H);
+          gl.uniform1f(uniforms.uDpr, this.dpr);
+          gl.uniform1f(uniforms.uCellCssPx, DEFAULT_CELL_CSS_PX);
+          gl.uniform1f(uniforms.uFillRatio, DEFAULT_FILL_RATIO);
+          gl.uniform1f(uniforms.uCardRadiusPx, this.spec.cardRadius * this.dpr);
+          gl.uniform2f(uniforms.uBtnCenterPx, (b.x + b.w * 0.5) * this.dpr, (b.y + b.h * 0.5) * this.dpr);
+          gl.uniform2f(uniforms.uBtnHalfPx, b.w * 0.5 * this.dpr, b.h * 0.5 * this.dpr);
+          gl.uniform1f(uniforms.uBtnRadiusPx, b.r * this.dpr);
+          gl.uniform1f(uniforms.uMaxWaveDistPx, computeMaxWaveDist(this.spec.cssWidth, this.spec.cssHeight, b, this.dpr));
+          gl.uniform1f(uniforms.uWaveStart, this.spec.waveStart);
+          gl.uniform1f(uniforms.uWaveSpan, this.spec.waveSpan);
+          gl.uniform1f(uniforms.uProgress, clamp(progress, 0, 1));
+          gl.uniform3fv(uniforms.uPalette, this.paletteFlat);
+          gl.uniform3f(uniforms.uCoreLift, pal.coreLiftRgb[0], pal.coreLiftRgb[1], pal.coreLiftRgb[2]);
+          gl.uniform1f(uniforms.uLateralShift, pal.lateralShift);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        } else if (this.c2dCtx) {
+          renderCanvas2DFallback(
+            this.c2dCtx,
+            direction === 'AtoB' ? this.offA : this.offB,
+            direction === 'AtoB' ? this.offB : this.offA,
+            this.spec,
+            clamp(progress, 0, 1),
+            this.dpr
+          );
+        }
+
+        const dt = performance.now() - t0;
+        this.lastDrawMs = dt;
+        return dt;
+      }
+
+      applyDeterministicProgress(progress, direction) {
+        const p = clamp(progress, 0, 1);
+        this.animating = false;
+        this.progress = p;
+        this.direction = direction;
+        const fromState = direction === 'AtoB' ? 'A' : 'B';
+        const toState = direction === 'AtoB' ? 'B' : 'A';
+        this.targetState = p > 0 ? toState : fromState;
+
+        if (appState.reducedMotion) {
+          const st = p > 0.001 ? toState : fromState;
+          if (this.domState !== st) this.renderDom(st);
+          this.surfaceWrap.style.opacity = '0';
+          this.el.style.transform = '';
+          this.el.style.boxShadow = '';
+          return 0;
+        }
+
+        const wantDom = p >= 0.52 ? toState : fromState;
+        if (this.domState !== wantDom) this.renderDom(wantDom);
+
+        if (p <= 0.0001 || p >= 0.9999) {
+          this.surfaceWrap.style.opacity = '0';
+          this.el.style.transform = '';
+          this.el.style.boxShadow = '';
+          return 0;
+        }
+
+        const scale = computePressScale(p, false);
+        this.el.style.transform = scale < 0.9999 ? `scale(${scale.toFixed(5)})` : '';
+        const info = evaluateWavePhaseParams(p, this.spec, DEFAULT_CELL_CSS_PX, 1);
+        if (info.haloAlpha > 0.005) {
+          const [hr, hg, hb] = this.spec.haloRgb;
+          this.el.style.boxShadow = `0 0 14px rgba(${hr},${hg},${hb},${info.haloAlpha.toFixed(3)})`;
+        } else {
+          this.el.style.boxShadow = '';
+        }
+
+        const dt = this.drawSurface(p, direction);
+        const fadeIn = smoothstep(0.0, 0.02, p);
+        const fadeOut = 1 - smoothstep(0.955, 1.0, p);
+        this.surfaceWrap.style.opacity = String(clamp(fadeIn * fadeOut, 0, 1));
+        return dt;
+      }
+
+      trigger(forceTarget, delayMs = 0) {
+        const currentTarget = this.animating ? this.targetState : this.domState;
+        const nextState = forceTarget || (currentTarget === 'A' ? 'B' : 'A');
+        const direction = nextState === 'B' ? 'AtoB' : 'BtoA';
+        if (currentTarget === nextState && !this.animating) return;
+
+        if (appState.reducedMotion) {
+          this.animating = false;
+          this.progress = nextState === 'B' ? 1 : 0;
+          this.direction = direction;
+          this.targetState = nextState;
+          this.surfaceWrap.style.opacity = '0';
+          this.el.style.transform = '';
+          this.el.style.boxShadow = '';
+          this.renderDom(nextState);
+          this.liveEl.textContent = getAnnouncement(this.spec.id, nextState);
+          return;
+        }
+
+        this.animating = true;
+        this.direction = direction;
+        this.targetState = nextState;
+        this.swappedDom = false;
+        this.startMs = performance.now() + delayMs;
+        this.progress = 0;
+        ensureRafRunning();
+      }
+
+      step(now) {
+        if (!this.animating) return 0;
+        if (now < this.startMs) return 0;
+        const elapsedSec = (now - this.startMs) / 1000;
+        const p = clamp(elapsedSec / this.spec.durationSec, 0, 1);
+        this.progress = p;
+
+        const scale = computePressScale(p, false);
+        this.el.style.transform = scale < 0.9999 ? `scale(${scale.toFixed(5)})` : '';
+        const info = evaluateWavePhaseParams(p, this.spec, DEFAULT_CELL_CSS_PX, 1);
+        if (info.haloAlpha > 0.005) {
+          const [hr, hg, hb] = this.spec.haloRgb;
+          this.el.style.boxShadow = `0 0 14px rgba(${hr},${hg},${hb},${info.haloAlpha.toFixed(3)})`;
+        } else {
+          this.el.style.boxShadow = '';
+        }
+
+        const dt = this.drawSurface(p, this.direction);
+        const fadeIn = smoothstep(0.0, 0.02, p);
+        const fadeOut = 1 - smoothstep(0.955, 1.0, p);
+        this.surfaceWrap.style.opacity = String(clamp(fadeIn * fadeOut, 0, 1));
+
+        if (!this.swappedDom && p >= 0.52) {
+          this.swappedDom = true;
+          this.renderDom(this.targetState);
+        }
+
+        if (p >= 1) {
+          this.animating = false;
+          this.el.style.transform = '';
+          this.el.style.boxShadow = '';
+          this.surfaceWrap.style.opacity = '0';
+          if (!this.swappedDom) this.renderDom(this.targetState);
+          this.liveEl.textContent = getAnnouncement(this.spec.id, this.targetState);
+        }
+        return dt;
+      }
+
+      getDebugInfo() {
+        const info = evaluateWavePhaseParams(this.progress, this.spec, DEFAULT_CELL_CSS_PX, 1);
+        return {
+          index: this.spec.index,
+          id: this.spec.id,
+          theme: this.spec.theme,
+          state: this.domState,
+          targetState: this.targetState,
+          animating: this.animating,
+          progress: Number(this.progress.toFixed(5)),
+          direction: this.direction,
+          phase: info.phase,
+          metrics: {
+            activeRenderer: this.activeRenderer,
+            requestedRenderer: appState.renderer,
+            dpr: this.dpr,
+            pitchPhysPx: this.pitchPhysPx,
+            backingWidth: this.backingWidth,
+            backingHeight: this.backingHeight,
+            webglErrors: this.webglErrors.slice(),
+            contextLostCount: this.contextLostCount,
+            lastDrawMs: Number(this.lastDrawMs.toFixed(3)),
+            canvasNodesMounted: this.surfaceWrap.querySelectorAll('canvas').length,
+          },
+        };
+      }
+    }
+
+    const stageEl = document.getElementById('stage');
+    const controllers = CARD_SPECS.map((spec) => {
+      const el = document.getElementById(`card-${spec.index}`);
+      return new CardController(spec, el);
+    });
+
+    if (cardFilter === '0' || cardFilter === '1' || cardFilter === '2') {
+      const keep = Number(cardFilter);
+      stageEl.classList.add('solo-mode');
+      controllers.forEach((c) => {
+        if (c.spec.index !== keep) c.el.classList.add('hidden-card');
+      });
+    }
+
+    let rafId = 0;
+    let perfProbe = null;
+
+    function rafTick(now) {
+      rafId = 0;
+      if (appState.paused) return;
+      let anyActive = false;
+      let frameDrawMs = 0;
+      for (const c of controllers) {
+        if (c.animating) {
+          frameDrawMs += c.step(now);
+          if (c.animating) anyActive = true;
+        }
+      }
+      if (perfProbe) {
+        if (perfProbe.lastNow > 0) perfProbe.deltas.push(now - perfProbe.lastNow);
+        perfProbe.lastNow = now;
+        perfProbe.drawMs.push(frameDrawMs);
+        if (now - perfProbe.startNow >= perfProbe.durationMs) {
+          const resolve = perfProbe.resolve;
+          const deltas = perfProbe.deltas;
+          const draws = perfProbe.drawMs;
+          const elapsed = now - perfProbe.startNow;
+          perfProbe = null;
+          const sorted = deltas.slice().sort((a, b) => a - b);
+          const avgDelta = deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 16.67;
+          const p95Delta = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : 16.67;
+          const avgDraw = draws.length ? draws.reduce((a, b) => a + b, 0) / draws.length : 0;
+          const maxDraw = draws.length ? Math.max(...draws) : 0;
+          resolve({
+            frames: draws.length,
+            elapsedMs: Number(elapsed.toFixed(2)),
+            fps: Number((1000 / Math.max(avgDelta, 0.1)).toFixed(2)),
+            avgFrameDeltaMs: Number(avgDelta.toFixed(3)),
+            p95FrameDeltaMs: Number(p95Delta.toFixed(3)),
+            avgDrawMs: Number(avgDraw.toFixed(3)),
+            maxDrawMs: Number(maxDraw.toFixed(3)),
+            renderer: appState.renderer,
+            webglErrors: controllers.flatMap((c) => c.webglErrors),
+          });
+        }
+      }
+      updateHud();
+      if (anyActive || perfProbe) rafId = requestAnimationFrame(rafTick);
+    }
+
+    function ensureRafRunning() {
+      if (!appState.paused && !rafId) rafId = requestAnimationFrame(rafTick);
+    }
+
+    const btnTriggerAll = document.getElementById('btn-trigger-all');
+    const btnReset = document.getElementById('btn-reset');
+    const btnRenderer = document.getElementById('btn-renderer');
+    const btnReduced = document.getElementById('btn-reduced');
+    const btnPause = document.getElementById('btn-pause');
+    const hudEl = document.getElementById('hud-status');
+
+    function updateHud() {
+      const c0 = controllers[0];
+      const activeMode = c0.activeRenderer === 'webgl2' ? 'WebGL2' : 'Canvas2D';
+      btnRenderer.textContent = `Renderer: ${appState.renderer === 'webgl2' ? 'WebGL2' : 'Canvas2D'}`;
+      btnRenderer.setAttribute('aria-pressed', String(appState.renderer === 'canvas2d'));
+      btnReduced.textContent = `Reduced Motion: ${appState.reducedMotion ? 'On' : 'Off'}`;
+      btnReduced.setAttribute('aria-pressed', String(appState.reducedMotion));
+      btnPause.textContent = appState.paused ? 'Play' : 'Pause';
+      btnPause.setAttribute('aria-pressed', String(appState.paused));
+      hudEl.textContent = `${activeMode} \u00B7 DPR ${c0.dpr}x \u00B7 ${c0.pitchPhysPx}px pitch${appState.paused ? ' \u00B7 Paused' : ''}`;
+    }
+
+    function setDemoTime(tSec, direction = 'AtoB') {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      appState.demoTimeSec = tSec;
+      for (const c of controllers) {
+        const p = clamp((tSec - c.spec.staggerDelaySec) / c.spec.durationSec, 0, 1);
+        c.applyDeterministicProgress(p, direction);
+      }
+      updateHud();
+      return debugApi.getState();
+    }
+
+    function setCardProgress(cardIndex, progress, direction = 'AtoB') {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      const c = controllers[cardIndex];
+      if (!c) return null;
+      c.applyDeterministicProgress(progress, direction);
+      updateHud();
+      return c.getDebugInfo();
+    }
+
+    function triggerCard(cardIndex) {
+      const c = controllers[cardIndex];
+      if (c) c.trigger();
+      updateHud();
+      return debugApi.getState();
+    }
+
+    function triggerAll() {
+      const allInB = controllers.every((c) => (c.animating ? c.targetState : c.domState) === 'B');
+      const target = allInB ? 'A' : 'B';
+      controllers.forEach((c) => c.trigger(target, c.spec.staggerDelaySec * 1000));
+      updateHud();
+      return debugApi.getState();
+    }
+
+    function resetAll() {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      appState.demoTimeSec = 0;
+      controllers.forEach((c) => c.applyDeterministicProgress(0, 'AtoB'));
+      updateHud();
+      return debugApi.getState();
+    }
+
+    function setRenderer(mode) {
+      appState.renderer = mode === 'canvas2d' ? 'canvas2d' : 'webgl2';
+      controllers.forEach((c) => {
+        if (c.progress > 0 && c.progress < 1 && !appState.reducedMotion) {
+          c.drawSurface(c.progress, c.direction);
+        } else {
+          c.activeRenderer = appState.renderer === 'webgl2' && c.glRes && !c.contextLost ? 'webgl2' : 'canvas2d';
+        }
+      });
+      updateHud();
+      return debugApi.getState();
+    }
+
+    function setReducedMotion(flag) {
+      appState.reducedMotion = Boolean(flag);
+      document.body.classList.toggle('reduced-motion', appState.reducedMotion);
+      if (appState.reducedMotion) {
+        controllers.forEach((c) => {
+          if (c.animating) {
+            c.animating = false;
+            c.renderDom(c.targetState);
+          }
+          c.surfaceWrap.style.opacity = '0';
+          c.el.style.transform = '';
+          c.el.style.boxShadow = '';
+        });
+      }
+      updateHud();
+      return debugApi.getState();
+    }
+
+    function setPaused(flag) {
+      const next = Boolean(flag);
+      if (next === appState.paused) return debugApi.getState();
+      appState.paused = next;
+      if (next) {
+        appState.pauseStartedMs = performance.now();
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      } else {
+        const delta = performance.now() - appState.pauseStartedMs;
+        controllers.forEach((c) => { if (c.animating) c.startMs += delta; });
+        ensureRafRunning();
+      }
+      updateHud();
+      return debugApi.getState();
+    }
+
+    function measureFrames(durationMs = 1500) {
+      resetAll();
+      setPaused(false);
+      triggerAll();
+      return new Promise((resolve) => {
+        perfProbe = { startNow: performance.now(), lastNow: 0, durationMs, deltas: [], drawMs: [], resolve };
+        ensureRafRunning();
+      });
+    }
+
+    btnTriggerAll.addEventListener('click', () => triggerAll());
+    btnReset.addEventListener('click', () => resetAll());
+    btnRenderer.addEventListener('click', () => setRenderer(appState.renderer === 'webgl2' ? 'canvas2d' : 'webgl2'));
+    btnReduced.addEventListener('click', () => setReducedMotion(!appState.reducedMotion));
+    btnPause.addEventListener('click', () => setPaused(!appState.paused));
+
+    window.addEventListener('resize', () => {
+      controllers.forEach((c) => {
+        c.rebuildTextures();
+        if (c.progress > 0 && c.progress < 1 && !appState.reducedMotion) {
+          c.drawSurface(c.progress, c.direction);
+        }
+      });
+      updateHud();
+    });
+
+    const debugApi = {
+      getState: () => ({
+        renderer: appState.renderer,
+        activeRenderers: controllers.map((c) => c.activeRenderer),
+        reducedMotion: appState.reducedMotion,
+        paused: appState.paused,
+        demoTimeSec: appState.demoTimeSec,
+        dpr: controllers[0].dpr,
+        cleanMode,
+        cardFilter,
+        cards: controllers.map((c) => c.getDebugInfo()),
+      }),
+      setDemoTime,
+      setCardProgress,
+      triggerCard,
+      triggerAll,
+      resetAll,
+      setRenderer,
+      setReducedMotion,
+      setPaused,
+      measureFrames,
+    };
+    window.__DITHER_DEBUG__ = debugApi;
+
+    // Initial deterministic state or demo autoplay
+    if (hasTParam && Number.isFinite(initialT)) {
+      setDemoTime(initialT, 'AtoB');
+    } else if (demoMode) {
+      triggerAll();
+    } else {
+      updateHud();
+    }
+  })();
+  </script>
+</body>
+</html>
